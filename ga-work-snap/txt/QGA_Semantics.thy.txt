@@ -1,0 +1,188 @@
+section "Semantics of quantified grounded arithmetic (QGA)"
+
+theory QGA_Semantics
+  imports QGA_Term BGA_LogicOp
+begin
+
+context qga
+begin
+
+(* we'll build on the standard universal instance of BGA, so get convenient access to it *)
+interpretation b: bga_universal .
+
+(* use an assignment to convert QGA terms with free variables into closed BGA terms *)
+(* XXX would be nice to have lambda abstraction to define functions in QGA syntax,
+   instead of as natural numbers encoding primitive-recursive step function indices *)
+fun tmb :: "asn \<Rightarrow> tm \<Rightarrow> trm" where
+    "tmb A (tmVar i) = (case A i of 0 \<Rightarrow> b.trmBott | Suc n \<Rightarrow> b.trm_num n)"
+  | "tmb A (tm0) = b.trm0"
+  | "tmb A (tmSuc a) = b.trmSuc (tmb A a)"
+  | "tmb A (tmPred a) = b.tcPred (tmb A a)"   (* clamping predecessor *)
+  | "tmb A (tmIf c a b) = b.trmIf (tmb A c) (tmb A a) (tmb A b)"
+  | "tmb A (tmApp f a) = b.tcApp2 (tmb A f) (tmb A a)"  (* higher-order function application *)
+  | "tmb A (tmEq a b) = b.tcEq (tmb A a) (tmb A b)"
+  | "tmb A (tmNot a) = b.trmNeg (tmb A a)"
+  | "tmb A (tmOr a b) = b.trmOr (tmb A a) (tmb A b)"
+  | "tmb A (tmAll a) = b.trmAll (tmb A a)"
+
+(* convert a QGA term in generic syntax into a corresponding BGA term in generic syntax *)
+definition trmb :: "asn \<Rightarrow> trm \<Rightarrow> trm" where "trmb A t \<equiv> tmb A (tm_of_trm t)"
+
+lemma trmb_trmVar0: "A i = 0 \<Longrightarrow> trmb A (trmVar i) = b.trmBott" using trmb_def by auto
+lemma trmb_trmVarS: "A i = Suc n \<Longrightarrow> trmb A (trmVar i) = b.trm_num n" using trmb_def by auto
+lemma trmb_trm0: "trmb A (trm0) = b.trm0" by (simp add: trmb_def)
+lemma trmb_trmSuc: "wft a \<Longrightarrow> trmb A (trmSuc a) = b.trmSuc (trmb A a)"
+  by (simp add: tm_of_trm_suc trmb_def)
+lemma trmb_trmPred: "wft a \<Longrightarrow> trmb A (trmPred a) = b.tcPred (trmb A a)"
+  by (simp add: tm_of_trm_pred trmb_def)
+lemma trmb_trmIf: "wft c \<Longrightarrow> wft a \<Longrightarrow> wft b
+                   \<Longrightarrow> trmb A (trmIf c a b) = b.trmIf (trmb A c) (trmb A a) (trmb A b)"
+  by (simp add: tm_of_trm_if trmb_def)
+lemma trmb_trmApp: "wft f \<Longrightarrow> wft a \<Longrightarrow> trmb A (trmApp f a) = b.tcApp2 (trmb A f) (trmb A a)"
+  by (simp add: tm_of_trm_app trmb_def)
+lemma trmb_trmEq: "wft a \<Longrightarrow> wft b \<Longrightarrow> trmb A (trmEq a b) = b.tcEq (trmb A a) (trmb A b)"
+  by (simp add: tm_of_trm_eq trmb_def)
+lemma trmb_trmNeg: "wft p \<Longrightarrow> trmb A (trmNeg p) = b.trmNeg (trmb A p)"
+  by (simp add: tm_of_trm_not trmb_def)
+lemma trmb_trmOr: "wft p \<Longrightarrow> wft q \<Longrightarrow> trmb A (trmOr p q) = b.trmOr (trmb A p) (trmb A q)"
+  by (simp add: tm_of_trm_or trmb_def)
+lemma "wft p \<Longrightarrow> trmb A (trmAll p) = b.trmAll (trmb A p)"
+  by (simp add: tm_of_trm_all trmb_def)
+
+lemma istm_tmb: "b.istm (tmb A t)"
+  oops
+
+lemma closed_tmb: "closed (tmb A t)"
+  oops
+
+
+(* produce a step function from a QGA term and assignment 
+fun tmsf :: "asn \<Rightarrow> tm \<Rightarrow> n2f" where
+    "tmsf A (tmVar i) x y = (case A i of 0 \<Rightarrow> 0 | Suc n \<Rightarrow> n)"
+  | "tmsf A (tm0) x y = Suc 0"
+  | "tmsf A (tmSuc ...)
+*)
+
+
+subsection "Operational semantics formulated over closed QGA term syntax"
+
+(* XXX should work but maybe not needed if we rely entirely on reduction to BGA semantics *)
+inductive ost :: "asn \<Rightarrow> step \<Rightarrow> tm \<Rightarrow> any \<Rightarrow> bool" where
+    ost_varI:   "ost A (Suc sp) (tmVar i) r" if "A i = Suc r"
+  | ost_0I:     "ost A (Suc sp) (tm0) 0"
+  | ost_sucI:   "ost A (Suc sp) (tmSuc a) (Suc ra)" if "ost A sp a ra"
+  | ost_predI1: "ost A (Suc sp) (tmPred a) 0" if "ost A sp a 0"
+  | ost_predI2: "ost A (Suc sp) (tmPred a) ra" if "ost A sp a (Suc ra)"
+  | ost_ifI1:   "ost A (Suc sp) (tmIf c a b) ra" if "ost A sp c 1" and "ost A sp a ra"
+  | ost_ifI2:   "ost A (Suc sp) (tmIf c a b) rb" if "ost A sp c 0" and "ost A sp b rb"
+  | ost_appI:   "ost A (Suc sp) (tmApp f a) r" if "ost A sp f \<lbrace>fi\<rbrace>" and "ost A sp a ra" and
+                                                  "sflock (pr2fi fi) ra sp = Suc r"
+  | ost_eqI1:   "ost A (Suc sp) (tmEq a b) 1" if "ost A sp a r" and "ost A sp b r"
+  | ost_eqI2:   "ost A (Suc sp) (tmEq a b) 0" if "ost A sp a ra" and "ost A sp b rb" and
+                                                 "ra \<noteq> rb"
+  | ost_notI:   "ost A (Suc sp) (tmNot p) \<lbrace>\<not>b\<rbrace>" if "ost A sp p \<lbrace>b\<rbrace>"
+  | ost_orI1:   "ost A (Suc sp) (tmOr p q) 1" if "ost A sp p 1 \<or> ost A sp q 1"
+  | ost_orI2:   "ost A (Suc sp) (tmOr p q) 0" if "ost A sp p 0" and "ost A sp q 0"
+  | ost_allI:   "ost A (Suc sp) (tmAll p) r" (* if ... *)
+
+
+(* the semantics of these QGA terms inherit the corresponding semantics from BGA *)
+definition val :: "asn \<Rightarrow> trm \<Rightarrow> any" where "val A t \<equiv> b.val A\<^sub>0 (trmb A t)"
+definition tcmpin :: "asn \<Rightarrow> trm \<Rightarrow> nat \<Rightarrow> bool" where "tcmpin A t s \<equiv> b.tcmpin A\<^sub>0 (trmb A t) s"
+
+abbreviation vtrue :: "any \<Rightarrow> bool" where "vtrue \<equiv> b.vtrue"
+abbreviation vfalse :: "any \<Rightarrow> bool" where "vfalse \<equiv> b.vfalse"
+abbreviation vcmp :: "any \<Rightarrow> bool" where "vcmp \<equiv> b.vcmp"
+
+lemma free_vars_val_eq: "asn_equiv A A' t \<Longrightarrow> val A t = val A' t"
+  sorry (* fill in *)
+
+(* basic semantic model properties *)
+sublocale model val
+proof (unfold_locales)
+  fix A i
+  show "val A (trmVar i) = A i"
+  proof (cases "A i")
+    show "A i = 0 \<Longrightarrow> val A (trmVar i) = A i"
+      by (simp add: qga.val_def trmb_trmVar0)
+  next
+    fix n
+    show "A i = Suc n \<Longrightarrow> val A (trmVar i) = A i"
+      by (simp add: bga.val_num qga.val_def trmb_trmVarS)
+  qed
+next
+  fix A A' t
+  show "asn_equiv A A' t \<Longrightarrow> val A t = val A' t"
+    by (simp add: free_vars_val_eq)
+qed
+
+(* model of boolean truth values in QGA *)
+sublocale model_bool val vtrue vfalse
+proof (unfold_locales)
+  fix v
+  show "\<not> (b.vtrue v \<and> b.vfalse v)"
+    using b.vtrue_vfalseE by auto
+qed
+
+(* multi-variable substitution of concrete values for variables works as expected *)
+lemma val_subm_asn_trm: "val (subm_asn M A) t = val A (M\<downharpoonright>t)"
+  sorry (* fill in *)
+
+(* conversion between multi-variable substitution and assignments *)
+sublocale model_subm val vtrue
+  by (unfold_locales, simp add: val_subm_asn_trm)
+
+
+subsection "Equality"
+
+(* comparable values *)
+sublocale model_cmp val vcmp by (unfold_locales)
+
+(* the equals comparison operator *)
+sublocale model_eq val vtrue vfalse vcmp trmEq
+  sorry (* fill in *)
+
+(* the unequals comparison operator *)
+sublocale model_ne val vtrue vfalse vcmp trmEq trmNe
+  sorry (* fill in *)
+
+
+subsection "Logical negation"
+
+sublocale model_neg val vtrue vfalse trmNeg
+  sorry (* fill in *)
+
+
+subsection "Logical disjunction"
+
+sublocale model_or val vtrue vfalse trmNeg trmOr
+  sorry (* fill in *)
+
+
+subsection "Truth preservation of the universal quantifier proof rules"
+
+(* universal quantifier introduction (ir_allI and pr_allI) preserves truth *)
+lemma jt_allI [intro]: "pt P \<Longrightarrow> P \<C>\<lbrakk>\<^bold>v\<^sub>0 \<^bold>N \<triangleright> \<upharpoonleft>\<Gamma> \<turnstile> b\<rbrakk> \<Longrightarrow> jt \<Gamma> (trmAll b)"
+  sorry
+
+(* inductive universal quantifier introduction (ir_all_indI and pr_all_indI) preserves truth *)
+lemma jt_all_indI [intro]: "pt P \<Longrightarrow> P \<C>\<lbrakk>\<upharpoonleft>\<Gamma> \<turnstile> [0\<mapsto>\<^bold>0]\<downharpoonright>b\<rbrakk> \<Longrightarrow> P \<C>\<lbrakk>\<^bold>v\<^sub>0 \<^bold>N \<triangleright> b \<triangleright> \<upharpoonleft>\<Gamma> \<turnstile> [0\<mapsto>\<^bold>S \<^bold>v\<^sub>0]\<downharpoonright>b\<rbrakk>
+                            \<Longrightarrow> jt \<Gamma> (trmAll b)"
+  sorry
+
+(* universal quantifier elimination (ir_allE) preserves truth *)
+lemma jt_allE [intro]: "pt P \<Longrightarrow> P \<C>\<lbrakk>\<Gamma> \<turnstile> trmAll b\<rbrakk> \<Longrightarrow> P \<C>\<lbrakk>\<Gamma> \<turnstile> a \<^bold>N\<rbrakk> \<Longrightarrow> jt (\<upharpoonleft>\<Gamma>) ([0\<mapsto>\<upharpoonleft>a]\<downharpoonright>b)"
+  sorry
+
+(* existential quantifier introduction (ir_exI and pr_exI) preserves truth *)
+lemma jt_exI [intro]: "pt P \<Longrightarrow> P \<C>\<lbrakk>\<Gamma> \<turnstile> a \<^bold>N\<rbrakk> \<Longrightarrow> P \<C>\<lbrakk>\<upharpoonleft>\<Gamma> \<turnstile> [0\<mapsto>\<upharpoonleft>a]\<downharpoonright>b\<rbrakk> \<Longrightarrow> jt \<Gamma> (trmEx b)"
+  sorry
+
+(* existential quantifier elimination (ir_exE and pr_exE) preserves truth *)
+lemma jt_exE [intro]: "pt P \<Longrightarrow> P \<C>\<lbrakk>\<Gamma> \<turnstile> trmEx b\<rbrakk> \<Longrightarrow> P \<C>\<lbrakk>\<^bold>v\<^sub>0 \<^bold>N \<triangleright> b \<triangleright> \<upharpoonleft>\<Gamma> \<turnstile> \<upharpoonleft>c\<rbrakk> \<Longrightarrow> jt \<Gamma> (c)"
+  sorry
+
+
+end (* locale qga *)
+
+end (* theory *)
